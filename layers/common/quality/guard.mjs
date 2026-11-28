@@ -19,7 +19,9 @@
  */
 import { execFileSync } from 'node:child_process'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync as _exists, realpathSync } from 'node:fs'
 import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
 
 export const MARK = 'Quality-exception:'
 
@@ -47,8 +49,14 @@ export const DEFAULTS = {
     '.github/**',
     '.husky/**',
     '.lintstagedrc*',
-    'quality/**',
+    // The kit's own scripts and settings. Not quality/checks/ or quality/canaries/ (the report's records), not
+    // quality/baseline.json or osv-known.txt (their numbers and lines are ratchets, checked below).
+    'quality/*.mjs',
+    'quality/*.sh',
+    'quality/guard.json',
+    'quality/pages.json',
     'test/setup/**',
+    '**/layout.spec.ts',
   ],
   /** @type {{file: string, pattern: string}[]} numbers that may only go down; the pattern's first group is the number */
   ratchets: [],
@@ -56,7 +64,7 @@ export const DEFAULTS = {
   ignore: ['quality/**'],
 }
 
-const SKIP = /\b(?:it|test|describe|suite|bench)\s*\.\s*(?:skip|only|todo|fails|skipIf|runIf|concurrent\.skip)\b|\bx(?:it|test|describe)\s*\(|\bf(?:it|describe)\s*\(/
+const SKIP = /\b(?:it|test|describe|suite|bench)\s*\.\s*(?:skip|only|todo|fails?|fixme|skipIf|runIf|concurrent\.skip)\b|\bx(?:it|test|describe)\s*\(|\bf(?:it|describe)\s*\(/
 const SUPPRESS =
   /@ts-(?:ignore|expect-error|nocheck)|eslint-disable|biome-ignore|(?:istanbul|c8|v8)\s+ignore|knip-ignore|jscpd:ignore|NOSONAR|nosemgrep|gitleaks:allow/
 
@@ -106,8 +114,13 @@ export function parseDiff(diff) {
 }
 
 /** A workflow edit that only moves `uses:` pins (what Dependabot does) loosens nothing; the pin audit checks them. */
-const onlyPinBumps = (/** @type {{added: string[], removed: string[]}} */ change) =>
-  [...change.added, ...change.removed].every((l) => /^\s*(?:-\s*)?uses:\s/.test(l) || l.trim() === '')
+const onlyPinBumps = (/** @type {{added: string[], removed: string[]}} */ change) => {
+  const USES = /^\s*(?:-\s*)?uses:\s*([^@\s]+)@/
+  if (![...change.added, ...change.removed].every((l) => USES.test(l) || l.trim() === '')) return false
+  // Each action keeps its step: as many `uses:` of every owner/repo added as removed (a deleted step is no bump).
+  const count = (/** @type {string[]} */ lines) => lines.map((l) => USES.exec(l)?.[1]).filter(Boolean).sort().join('\n')
+  return count(change.added) === count(change.removed)
+}
 
 /** @param {unknown} value @param {string} path @param {Map<string, number>} out */
 function numbers(value, path, out) {
@@ -126,7 +139,7 @@ function firstNumber(text, pattern) {
 /**
  * The problems in one change. Pure: everything it reads comes in as arguments, so tests need no git.
  * @param {{
- *   status: {status: string, file: string}[],
+ *   status: {status: string, file: string, to?: string}[],
  *   diff: string,
  *   before: (file: string) => string | undefined,
  *   after: (file: string) => string | undefined,
@@ -139,8 +152,12 @@ export function findProblems({ status, diff, before, after, settings = {} }) {
   const problems = []
   const changes = parseDiff(diff)
 
-  for (const { status: st, file } of status)
+  for (const { status: st, file, to } of status) {
     if (st.startsWith('D') && matches(file, s.tests)) problems.push(`deletes the test file ${file}`)
+    // A rename keeps the test only if it still lands where the test runner looks.
+    if (st.startsWith('R') && matches(file, s.tests) && to !== undefined && !matches(to, s.tests))
+      problems.push(`moves the test file ${file} out of the tests: ${to}`)
+  }
 
   for (const [file, change] of changes) {
     if (matches(file, s.ignore)) continue
@@ -161,15 +178,22 @@ export function findProblems({ status, diff, before, after, settings = {} }) {
   if (changes.has('package.json')) {
     const scripts = (/** @type {string | undefined} */ text) => {
       try {
-        return JSON.stringify(text ? JSON.parse(text).scripts ?? {} : {})
+        // The commands the checks run, and the install settings (which packages may run install scripts, forced versions).
+        const pkg = text ? JSON.parse(text) : {}
+        return JSON.stringify([pkg.scripts ?? {}, pkg.pnpm ?? {}, pkg.overrides ?? {}, pkg.resolutions ?? {}])
       } catch {
         return 'unreadable'
       }
     }
     if (scripts(before('package.json')) !== scripts(after('package.json')))
-      problems.push('changes the package.json scripts (the commands the checks run)')
+      problems.push('changes the package.json scripts or install settings (pnpm, overrides, resolutions)')
   }
 
+  const known = 'quality/osv-known.txt'
+  if (changes.has(known)) {
+    const added = (changes.get(known)?.added ?? []).filter((l) => l.trim() && !l.startsWith('#'))
+    if (added.length) problems.push(`adds ${added.length} known vulnerabilities to ${known}: ${added.slice(0, 3).join(', ')}`)
+  }
   const baseline = 'quality/baseline.json'
   if (changes.has(baseline)) {
     const parse = (/** @type {string | undefined} */ t) => numbers(t ? JSON.parse(t) : {}, '', new Map())
@@ -198,10 +222,13 @@ export const exceptionReasons = (text) =>
 /** @param {string[]} args @param {string} cwd */
 const git = (args, cwd) => execFileSync('git', args, { cwd, encoding: 'utf8', maxBuffer: 64 << 20 })
 
-/** @param {string} root */
-function loadSettings(root) {
-  const path = join(root, 'quality/guard.json')
-  return existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')) : {}
+/** The base's settings, never the change's own: a change could otherwise switch the guard off for itself. @param {string} root @param {string} base */
+function loadSettings(root, base) {
+  try {
+    return JSON.parse(git(['show', `${base}:quality/guard.json`], root))
+  } catch {
+    return {}
+  }
 }
 
 /** @param {string[]} argv */
@@ -220,18 +247,21 @@ function main(argv) {
     return 0
   }
   // The working tree, so uncommitted edits count too; in CI it equals HEAD.
-  const status = git(['diff', '--name-status', '--no-renames', base], root)
+  const status = git(['diff', '--name-status', '-M', base], root)
     .split('\n')
     .filter(Boolean)
     .map((l) => {
-      const [st = '', file = ''] = l.split('\t')
-      return { status: st, file }
+      const [st = '', file = '', to] = l.split('\t')
+      return { status: st, file, to }
     })
   // Files not yet added to git count as new files, so a local run sees what CI will see.
-  const untracked = git(['ls-files', '--others', '--exclude-standard'], root).split('\n').filter(Boolean)
-  for (const file of untracked) status.push({ status: 'A', file })
+  // Not the canaries' result file: it is a record the kit writes, not a setting.
+  const untracked = git(['ls-files', '--others', '--exclude-standard'], root)
+    .split('\n')
+    .filter((f) => f && f !== 'quality/canaries.result.json')
+  for (const file of untracked) status.push({ status: 'A', file, to: undefined })
   const diff = [
-    git(['diff', '--no-renames', '--unified=0', base], root),
+    git(['diff', '-M', '--unified=0', base], root),
     ...untracked.map((file) => {
       const text = existsSync(join(root, file)) ? readFileSync(join(root, file), 'utf8') : ''
       return `diff --git a/${file} b/${file}\n${text.split('\n').map((l) => `+${l}`).join('\n')}`
@@ -248,7 +278,7 @@ function main(argv) {
     const path = join(root, file)
     return existsSync(path) ? readFileSync(path, 'utf8') : undefined
   }
-  const problems = findProblems({ status, diff, before, after, settings: loadSettings(root) })
+  const problems = findProblems({ status, diff, before, after, settings: loadSettings(root, base) })
   const reasons = exceptionReasons(`${git(['log', '--format=%B', `${base}..HEAD`], root)}\n${process.env.PR_BODY ?? ''}`)
   const out = flag('--json')
   if (out) writeFileSync(out, `${JSON.stringify({ base, problems, exceptions: reasons }, null, 1)}\n`)
@@ -266,4 +296,6 @@ function main(argv) {
   return 1
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) process.exit(main(process.argv.slice(2)))
+/** True when node runs this file itself (also through a symlink or a path with spaces), not when a test imports it. */
+const isMain = () => Boolean(process.argv[1] && _exists(process.argv[1]) && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href)
+if (isMain()) process.exit(main(process.argv.slice(2)))

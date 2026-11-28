@@ -7,7 +7,8 @@ import AxeBuilder from '@axe-core/playwright'
 import { expect, type Page, test } from '@playwright/test'
 
 type PageEntry = { path: string; name: string }
-const pages = JSON.parse(readFileSync(join(__dirname, '..', 'quality', 'pages.json'), 'utf8')) as {
+// From the repo root (where Playwright runs), so the spec works at any folder depth and in an ESM package.
+const pages = JSON.parse(readFileSync(join(process.cwd(), 'quality', 'pages.json'), 'utf8')) as {
   pages: PageEntry[]
   /** axe rule ids allowed to fail today, per page path; the list may only shrink */
   axeKnown?: Record<string, string[]>
@@ -56,6 +57,8 @@ for (const entry of pages.pages) {
     page.on('pageerror', (e) => errors.push(e.message))
     await page.goto(entry.path)
     await page.waitForLoadState('networkidle')
+    // A page that redirects (to the login, say) would test the login again under another name.
+    expect(new URL(page.url()).pathname, 'the page redirected; list where it lands, or log in first').toBe(entry.path)
     await page.evaluate(() => document.fonts.ready)
 
     expect(await layoutProblems(page), 'layout problems').toEqual([])

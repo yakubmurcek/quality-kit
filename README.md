@@ -29,15 +29,16 @@ alias qk="node $PWD/bin/qk.mjs"
 
 ### Personal layer (works in any repo without touching it)
 
-- **Before every push**, `qk guard` compares your branch with `origin/main` and fails if the change deletes a
+- **Before every push**, `qk guard` (run it from the repo) compares your branch with `origin/main` and fails if the change deletes a
   test, skips or focuses one, adds a lint or type suppression, edits a check's config, or raises a ratchet,
   unless a commit message says `Quality-exception: <why>`.
 - **Agent hook**: `personal/claude-pre-push.sh` runs that guard and the repo's `check` script whenever a Claude Code
-  agent runs `git push`, and blocks the push with the reason. Add it to `~/.claude/settings.json`:
+  agent runs `git push`, and blocks the push with the reason. Add it to `~/.claude/settings.json` (the timeout,
+  in seconds, must cover the repo's `check`; a hook that times out does not block):
 
   ```json
   { "hooks": { "PreToolUse": [ { "matcher": "Bash", "hooks": [
-    { "type": "command", "command": "/path/to/quality-kit/personal/claude-pre-push.sh" } ] } ] } }
+    { "type": "command", "command": "/path/to/quality-kit/personal/claude-pre-push.sh", "timeout": 900 } ] } ] } }
   ```
 - **Review**: before you open a pull request, hand a fresh reviewer (a new agent session, or a colleague) only
   the diff and `layers/common/quality/review-briefs/per-pr.md`. Before you merge, answer the brief's three
@@ -76,6 +77,12 @@ qk report app=../app other=../other-repo > report.md
 pull request. Set `QK_PUSH_REMOTE` to push somewhere other than `origin` (for example an SSH URL, when your HTTPS
 token may not change workflow files). Run it from the branch that carries the check: a canary against a check
 that is not merged yet proves nothing.
+
+## Limits today
+
+- The supply-chain scanners are fetched for Linux x64 (CI runners); on a Mac, run that layer in CI only.
+- Remote canaries decide on which CI job went red, not on its log text; a job already red on the base branch would
+  count as caught, so run them from a green base.
 
 ## What it does not judge
 

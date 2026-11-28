@@ -4,7 +4,8 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { describe, it } from 'node:test'
-import { plant } from '../lib/canaries.mjs'
+import { canaries, plant } from '../lib/canaries.mjs'
+import { execFileSync } from 'node:child_process'
 import { detect, nextPublicPages, unpinnedActions } from '../lib/detect.mjs'
 import { addVitestSetup, findRatchets, init } from '../lib/init.mjs'
 import { cell, loadChecks, render, STANDARD } from '../lib/report.mjs'
@@ -45,7 +46,7 @@ describe('guard', () => {
   })
 
   it('flags skipped, focused and todo tests, and leaves normal ones alone', () => {
-    for (const line of ["it.skip('x', () => {})", "test.only('x')", "describe.skip('x')", "it.todo('x')", "xit('x')", "it.skipIf(ci)('x')"])
+    for (const line of ["it.skip('x', () => {})", "test.only('x')", "describe.skip('x')", "it.todo('x')", "xit('x')", "it.skipIf(ci)('x')", "test.fixme('x')", "test.fail('x')"])
       assert.equal(problemsFor(diffOf('test/a.test.ts', [line])).length, 1, line)
     assert.deepEqual(problemsFor(diffOf('test/a.test.ts', ["it('skips nothing', () => expect(skip).toBe(1))"])), [])
   })
@@ -95,6 +96,24 @@ describe('guard', () => {
     assert.match(p.join(), /raises lint\.errors/)
   })
 
+  it('does not take a removed workflow step for a pin bump', () => {
+    const sha = (/** @type {string} */ c) => c.repeat(40)
+    assert.equal(problemsFor(diffOf('.github/workflows/ci.yml', [], [`      - uses: zizmorcore/zizmor-action@${sha('a')}`])).length, 1)
+    assert.deepEqual(problemsFor(diffOf('.github/workflows/ci.yml', [`      - uses: actions/checkout@${sha('b')}`], [`      - uses: actions/checkout@${sha('a')}`])), [])
+  })
+
+  it('accepts a renamed test file, flags one moved out of the tests', () => {
+    assert.deepEqual(findProblems({ status: [{ status: 'R100', file: 'test/a.test.ts', to: 'test/b.test.ts' }], diff: '', before: () => undefined, after: () => undefined }), [])
+    assert.equal(findProblems({ status: [{ status: 'R100', file: 'test/a.test.ts', to: 'lib/a.ts' }], diff: '', before: () => undefined, after: () => undefined }).length, 1)
+  })
+
+  it('lets the ratchet lists shrink and flags a new known vulnerability', () => {
+    assert.deepEqual(problemsFor(diffOf('quality/osv-known.txt', [], ['next@15.1.0 GHSA-1'])), [])
+    assert.equal(problemsFor(diffOf('quality/osv-known.txt', ['next@15.1.0 GHSA-2'])).length, 1)
+    assert.deepEqual(problemsFor(diffOf('quality/checks/ui.json', ['{}'])), [])
+    assert.equal(problemsFor(diffOf('quality/pages.json', ['{}'])).length, 1)
+  })
+
   it('reads only non-empty Quality-exception lines', () => {
     assert.deepEqual(exceptionReasons('fix: x\n\nQuality-exception: root reads every file\nQuality-exception:   \n'), ['root reads every file'])
   })
@@ -108,6 +127,9 @@ describe('osv ratchet', () => {
   })
   it('fails on a new finding, reports fixed ones', () => {
     assert.deepEqual(compare(['a GHSA-1', 'b GHSA-9'], ['a GHSA-1', 'c GHSA-3']), { added: ['b GHSA-9'], fixed: ['c GHSA-3'] })
+  })
+  it('keeps an advisory known across a version bump of its package', () => {
+    assert.deepEqual(compare(['next@15.1.5 GHSA-B'], ['next@15.1.0 GHSA-A', 'next@15.1.0 GHSA-B']), { added: [], fixed: ['next@15.1.0 GHSA-A'] })
   })
   it('round-trips the list with its count line', () => {
     const text = formatKnown(['a GHSA-1'])
@@ -221,6 +243,8 @@ describe('report', () => {
     assert.equal(md.split('\n').filter((l) => l.startsWith('| ') && !l.startsWith('| Area')).length, STANDARD.length)
     assert.match(md, /\[type error\]\(https:\/\/x\/1\)/)
     assert.match(md, /\*\*a:\*\* 1 of \d+ checks in place, 1 proven/)
+    assert.match(md, /all 1 canaries run were caught/)
+    assert.match(md, /\*\*b:\*\* 0 of \d+ checks in place, 0 proven red by a canary; no canary run recorded yet/)
   })
 })
 
@@ -252,5 +276,19 @@ describe('canaries', () => {
     plant(root, { name: 'x', check: 'c', expect: '', file: 'a.ts', secret: true })
     assert.match(readFileSync(join(root, 'a.ts'), 'utf8'), /ghp_[0-9a-f]{36}/)
     assert.throws(() => plant(root, { name: 'x', check: 'c', expect: '', file: 'a.ts', replace: ['nope', 'x'] }), /no longer holds/)
+  })
+
+  it('records a canary that no longer fits as broken and runs the rest', () => {
+    const root = repo({
+      'a.ts': 'one\n',
+      'quality/canaries/x.json': JSON.stringify({ canaries: [
+        { name: 'stale', check: 'c', expect: 'x', file: 'a.ts', replace: ['nope', 'x'], run: 'false' },
+        { name: 'works', check: 'c', expect: 'boom', file: 'a.ts', append: 'two\n', run: 'echo boom; exit 1' },
+      ] }),
+    })
+    const g = (/** @type {string[]} */ a) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...a], { cwd: root })
+    g(['init', '-q']); g(['add', '-A']); g(['commit', '-qm', 'x'])
+    const results = canaries(root, { log: () => {} })
+    assert.deepEqual(results.map((r) => [r.name, r.caught, r.result.split(':')[0]]), [['stale', false, 'canary broken'], ['works', true, 'caught']])
   })
 })

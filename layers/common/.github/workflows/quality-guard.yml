@@ -3,11 +3,11 @@ name: Quality guard
 # Fails a change that loosens a check (a skipped test, a suppression, an edited lint or CI config, a raised
 # ratchet) unless a commit or the PR description says why in a "Quality-exception: <why>" line.
 # Installed by the quality kit (`qk init`); the script is quality/guard.mjs.
+# Pull requests only: a squash merge drops the description's exception line, so a run on main would go red on a
+# change the PR already accepted. The merge rules (required checks) make every change to main pass here first.
 on:
   pull_request:
     types: [opened, synchronize, reopened, edited]
-  push:
-    branches: [main]
 
 permissions:
   contents: read
@@ -33,5 +33,5 @@ jobs:
       - name: Checks not loosened
         run: node quality/guard.mjs
         env:
-          CHECK_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          CHECK_BASE: ${{ github.event.pull_request.base.sha }}
           PR_BODY: ${{ github.event.pull_request.body }}

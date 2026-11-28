@@ -11,7 +11,10 @@ KIT="$(cd "$(dirname "$0")/.." && pwd)"
 input="$(cat)"
 command="$(printf '%s' "$input" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{process.stdout.write(JSON.parse(s).tool_input?.command??"")}catch{}})')"
 cwd="$(printf '%s' "$input" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{process.stdout.write(JSON.parse(s).cwd??"")}catch{}})')"
-[[ "$command" =~ (^|[[:space:]\;\&\|])git[[:space:]]+([^|;&]*[[:space:]])?push([[:space:]]|$) ]] || exit 0
+# `git push`, `git -C dir push`, `/usr/bin/git push`; not `git stash push` or a commit message that says push.
+[[ "$command" =~ (^|[[:space:]\;\&\|\(])([^[:space:]]*/)?git([[:space:]]+-(C|c)[[:space:]]+[^[:space:]]+|[[:space:]]+--?[a-z-]+(=[^[:space:]]+)?)*[[:space:]]+push([[:space:]]|$) ]] || exit 0
+# A `cd dir && git push` pushes from dir, not from the session's folder.
+if [[ "$command" =~ ^[[:space:]]*cd[[:space:]]+([^[:space:]\;\&]+)[[:space:]]*\&\& ]]; then cwd="${cwd:-.}/${BASH_REMATCH[1]}"; [[ "${BASH_REMATCH[1]}" = /* ]] && cwd="${BASH_REMATCH[1]}"; fi
 cd "${cwd:-.}" 2>/dev/null || exit 0
 git rev-parse --git-dir >/dev/null 2>&1 || exit 0
 
