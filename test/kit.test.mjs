@@ -198,7 +198,7 @@ describe('init', () => {
 
   it('installs every layer into a TypeScript repo, keeps existing files, writes the manifest', () => {
     const root = repo({
-      'package.json': JSON.stringify({ dependencies: { next: '15' }, devDependencies: { typescript: '5', vitest: '2', prettier: '3' } }),
+      'package.json': JSON.stringify({ scripts: { lint: 'biome lint .', test: 'vitest run' }, dependencies: { next: '15' }, devDependencies: { typescript: '5', vitest: '2', prettier: '3' } }),
       'pnpm-lock.yaml': '',
       'tsconfig.json': '{}',
       'vitest.config.ts': 'export default defineConfig({\n  test: {\n    setupFiles: [],\n  },\n})\n',
@@ -217,11 +217,12 @@ describe('init', () => {
     assert.match(readFileSync(join(root, 'vitest.config.ts'), 'utf8'), /require-assertions/)
     assert.match(readFileSync(join(root, '.gitignore'), 'utf8'), /^\.tools\/$/m)
     const concerns = loadChecks(root).map((c) => c.concern)
-    for (const c of ['types', 'format', 'unit-tests', 'not-loosened', 'pins', 'cves', 'hollow-tests', 'layout', 'a11y', 'pr-template'])
+    assert.equal(JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).scripts.check, 'prettier --check . && pnpm run lint && tsc --noEmit && pnpm run test')
+    for (const c of ['check-contract', 'types', 'format', 'unit-tests', 'not-loosened', 'pins', 'cves', 'hollow-tests', 'layout', 'a11y', 'pr-template'])
       assert.ok(concerns.includes(c), c)
     assert.match(out.join('\n'), /pin 1 actions/)
     // One file per layer, so layers installed in separate PRs never touch the same file.
-    for (const layer of ['existing', 'guard', 'supply', 'tests', 'ui', 'docs']) assert.ok(readFileSync(join(root, `quality/checks/${layer}.json`)), layer)
+    for (const layer of ['existing', 'contract', 'guard', 'supply', 'tests', 'ui', 'docs']) assert.ok(readFileSync(join(root, `quality/checks/${layer}.json`)), layer)
     const planted = ['existing', 'guard', 'supply', 'tests'].flatMap((l) => JSON.parse(readFileSync(join(root, `quality/canaries/${l}.json`), 'utf8')).canaries)
     assert.deepEqual(planted.map((c) => c.name).sort(), ['committed secret', 'hollow test', 'lint suppression', 'new known vulnerability', 'skipped test', 'type error', 'unpinned action'])
   })

@@ -62,6 +62,7 @@ qk init ../app --layers guard            # one layer per branch and pull request
 
 | Layer | Adds |
 |---|---|
+| `contract` | one `check` script in package.json (format check, lint, types, tests), built from the scripts the repo already has; the pre-push hook runs it |
 | `guard` | `quality/guard.mjs` and a CI job: checks not loosened, ratchets only go down |
 | `supply` | a CI job with zizmor (workflow audit, actions pinned to a commit), osv-scanner (a new known vulnerability fails; old ones are listed and may only shrink), gitleaks (secrets in the history); a 7-day install cooldown |
 | `tests` | a Vitest setup file: a test that asserts nothing fails |
