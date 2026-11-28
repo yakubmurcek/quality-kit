@@ -13,6 +13,13 @@ the code: skip the test, add `// @ts-ignore`, raise a limit. This kit does three
 3. **`qk report`** draws one table: every concern, one column per repository, and for each cell which tool covers
    it and whether a canary proved it. It is built from files, so no model's opinion is in it.
 
+Words used below: a **canary** is a planted bad change that a check must catch; a **ratchet** is a number (lint
+findings, known vulnerabilities) that may go down but never up. A real report, two repos side by side:
+[docs/proof-2026-11-28.md](docs/proof-2026-11-28.md).
+
+The checks run in CI and in git, so they hold for any agent (Claude Code, Codex, Cursor) and for people. Only the
+pre-push hook below is Claude Code's.
+
 Needs Node 22+ and git. The `--remote` canaries also need the GitHub CLI (`gh`).
 
 ```sh
