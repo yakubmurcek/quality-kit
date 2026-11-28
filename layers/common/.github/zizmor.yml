@@ -1,0 +1,7 @@
+# zizmor (quality/supply-chain.sh): every action, first-party ones included, pinned to a full commit SHA.
+# A tag can be moved to other code after review (the tj-actions attack, 2025); a SHA cannot.
+rules:
+  unpinned-uses:
+    config:
+      policies:
+        "*": hash-pin

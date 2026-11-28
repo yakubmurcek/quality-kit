@@ -1,0 +1,37 @@
+name: Quality guard
+
+# Fails a change that loosens a check (a skipped test, a suppression, an edited lint or CI config, a raised
+# ratchet) unless a commit or the PR description says why in a "Quality-exception: <why>" line.
+# Installed by the quality kit (`qk init`); the script is quality/guard.mjs.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: quality-guard-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  guard:
+    name: quality · checks not loosened
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      # Every action is pinned to a commit SHA (a tag can be moved to other code); Dependabot bumps them.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      - name: Checks not loosened
+        run: node quality/guard.mjs
+        env:
+          CHECK_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          PR_BODY: ${{ github.event.pull_request.body }}

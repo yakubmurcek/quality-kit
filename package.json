@@ -1,0 +1,20 @@
+{
+  "name": "quality-kit",
+  "version": "0.1.0",
+  "private": true,
+  "description": "A portable quality kit for agent-written code: one init that installs the checks a senior team ships with, canaries that prove each check turns red, and one report.",
+  "type": "module",
+  "license": "MIT",
+  "engines": { "node": ">=22" },
+  "bin": { "qk": "bin/qk.mjs" },
+  "scripts": {
+    "check": "npm run types && npm test && npm run lint:shell",
+    "types": "tsc -p jsconfig.json",
+    "test": "node --test test/*.test.mjs",
+    "lint:shell": "bash -n layers/common/quality/supply-chain.sh"
+  },
+  "devDependencies": {
+    "@types/node": "24.10.1",
+    "typescript": "5.9.3"
+  }
+}
