@@ -6,10 +6,14 @@ import { join } from 'node:path'
 import AxeBuilder from '@axe-core/playwright'
 import { expect, type Page, test } from '@playwright/test'
 
-type PageEntry = { path: string; name: string }
+/** `signedIn`: visit after the login in pages.json's `login` (screens behind a login redirect otherwise). */
+type PageEntry = { path: string; name: string; signedIn?: boolean }
+/** A login form filled by its labels, e.g. { path: '/login', fields: { Email: 'a@example.com', Password: 'x' }, submit: 'Sign in' }; a fake local user only. */
+type Login = { path: string; fields: Record<string, string>; submit: string }
 // From the repo root (where Playwright runs), so the spec works at any folder depth and in an ESM package.
 const pages = JSON.parse(readFileSync(join(process.cwd(), 'quality', 'pages.json'), 'utf8')) as {
   pages: PageEntry[]
+  login?: Login
   /** axe rule ids allowed to fail today, per page path; the list may only shrink */
   axeKnown?: Record<string, string[]>
 }
@@ -55,6 +59,14 @@ for (const entry of pages.pages) {
   test(`layout and accessibility: ${entry.name}`, async ({ page }) => {
     const errors: string[] = []
     page.on('pageerror', (e) => errors.push(e.message))
+    if (entry.signedIn) {
+      const login = pages.login
+      if (!login) throw new Error(`${entry.path} is signedIn but quality/pages.json has no login`)
+      await page.goto(login.path)
+      for (const [label, value] of Object.entries(login.fields)) await page.getByLabel(label).fill(value)
+      await page.getByRole('button', { name: login.submit, exact: true }).click()
+      await expect(page).not.toHaveURL(new RegExp(`${login.path}$`))
+    }
     await page.goto(entry.path)
     await page.waitForLoadState('networkidle')
     // A page that redirects (to the login, say) would test the login again under another name.

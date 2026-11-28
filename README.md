@@ -58,7 +58,7 @@ qk init ../app --layers guard            # one layer per branch and pull request
 | `guard` | `quality/guard.mjs` and a CI job: checks not loosened, ratchets only go down |
 | `supply` | a CI job with zizmor (workflow audit, actions pinned to a commit), osv-scanner (a new known vulnerability fails; old ones are listed and may only shrink), gitleaks (secrets in the history); a 7-day install cooldown |
 | `tests` | a Vitest setup file: a test that asserts nothing fails |
-| `ui` | a Playwright spec on every public page, phone and desktop: nothing scrolls sideways, no text is cut off, no serious axe accessibility issue |
+| `ui` | a Playwright spec on every public page, phone and desktop: nothing scrolls sideways, no text is cut off, no serious axe accessibility issue; pages are listed in `quality/pages.json` (an entry with `"signedIn": true` is visited after its `login` form, with a fake local user) |
 | `docs` | a pull request template (why, risk, rollback, checks loosened), a design-note template, the review briefs |
 
 Each layer also writes `quality/checks/<layer>.json` (which tool covers which concern) and
