@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { describe, it } from 'node:test'
-import { canaries, plant } from '../lib/canaries.mjs'
+import { canaries, parseCheckRuns, plant, settled } from '../lib/canaries.mjs'
 import { execFileSync } from 'node:child_process'
 import { detect, nextPublicPages, unpinnedActions } from '../lib/detect.mjs'
 import { addVitestSetup, findRatchets, init } from '../lib/init.mjs'
@@ -284,6 +284,20 @@ describe('canaries', () => {
     plant(root, { name: 'x', check: 'c', expect: '', file: 'a.ts', secret: true })
     assert.match(readFileSync(join(root, 'a.ts'), 'utf8'), /ghp_[0-9a-f]{36}/)
     assert.throws(() => plant(root, { name: 'x', check: 'c', expect: '', file: 'a.ts', replace: ['nope', 'x'] }), /no longer holds/)
+  })
+
+  it('reads check runs and waits only for the job that must turn red', () => {
+    const runs = parseCheckRuns(JSON.stringify({ check_runs: [
+      { name: 'PR title', status: 'completed', conclusion: 'success', html_url: 'u1' },
+      { name: 'e2e', status: 'in_progress', conclusion: null, html_url: 'u2' },
+      { name: 'unit', status: 'completed', conclusion: 'failure', html_url: 'u3' },
+    ] }))
+    assert.deepEqual(runs.map((r) => r.bucket), ['pass', 'pending', 'fail'])
+    assert.equal(settled(runs, /^unit$/), true)
+    assert.equal(settled(runs, /^e2e$/), false)
+    assert.equal(settled(runs.filter((r) => r.name !== 'e2e'), /^lint$/), false)
+    assert.equal(settled(runs.filter((r) => r.name !== 'e2e'), /^lint$/, true), true)
+    assert.deepEqual(parseCheckRuns('not json'), [])
   })
 
   it('records a canary that no longer fits as broken and runs the rest', () => {
