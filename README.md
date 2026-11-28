@@ -83,6 +83,8 @@ that is not merged yet proves nothing.
 - The supply-chain scanners are fetched for Linux x64 (CI runners); on a Mac, run that layer in CI only.
 - Remote canaries decide on which CI job went red, not on its log text; a job already red on the base branch would
   count as caught, so run them from a green base.
+- The guard's own canaries are proven locally (`qk canaries <repo>`) until the guard is merged: its install PR
+  carries a `Quality-exception:` line, so a remote canary stacked on it is accepted by design.
 
 ## What it does not judge
 
