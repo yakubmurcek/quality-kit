@@ -219,7 +219,7 @@ export const exceptionReasons = (text) =>
     .map((l) => l.slice(MARK.length).trim())
 
 /** @param {string[]} args @param {string} cwd */
-const git = (args, cwd) => execFileSync('git', args, { cwd, encoding: 'utf8', maxBuffer: 64 << 20 })
+const git = (args, cwd) => execFileSync('git', args, { cwd, encoding: 'utf8', maxBuffer: 64 << 20, stdio: ['ignore', 'pipe', 'pipe'] })
 
 /** The base's settings, never the change's own: a change could otherwise switch the guard off for itself. @param {string} root @param {string} base */
 function loadSettings(root, base) {
