@@ -80,16 +80,14 @@ qk canaries ../app --remote --base main --json ../app/quality/canaries.result.js
 qk report app=../app other=../other-repo > report.md
 ```
 
-`--remote` pushes each canary as a draft pull request, waits for CI, records which jobs went red, and closes the
-pull request. Set `QK_PUSH_REMOTE` to push somewhere other than `origin` (for example an SSH URL, when your HTTPS
+`--remote` pushes each canary as a draft pull request, waits for CI, records which jobs went red (a canary counts as caught only when the expected job failed and its log says
+what the canary expects), and closes the pull request. Set `QK_PUSH_REMOTE` to push somewhere other than `origin` (for example an SSH URL, when your HTTPS
 token may not change workflow files). Run it from the branch that carries the check: a canary against a check
 that is not merged yet proves nothing.
 
 ## Limits today
 
 - The supply-chain scanners are fetched for Linux x64 (CI runners); on a Mac, run that layer in CI only.
-- Remote canaries decide on which CI job went red, not on its log text; a job already red on the base branch would
-  count as caught, so run them from a green base.
 - The guard's own canaries are proven locally (`qk canaries <repo>`) until the guard is merged: its install PR
   carries a `Quality-exception:` line, so a remote canary stacked on it is accepted by design.
 
