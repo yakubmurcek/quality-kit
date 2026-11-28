@@ -156,6 +156,9 @@ export function findProblems({ status, diff, before, after, settings = {} }) {
     // A rename keeps the test only if it still lands where the test runner looks.
     if (st.startsWith('R') && matches(file, s.tests) && to !== undefined && !matches(to, s.tests))
       problems.push(`moves the test file ${file} out of the tests: ${to}`)
+    // The diff files a rename under its new name only; renaming a config away (biome.json → biome.json.off) is an edit.
+    if (st.startsWith('R') && matches(file, s.configs) && !matches(file, s.ignore))
+      problems.push(`renames a check's configuration: ${file} → ${to}`)
   }
 
   for (const [file, change] of changes) {
@@ -190,7 +193,11 @@ export function findProblems({ status, diff, before, after, settings = {} }) {
 
   const known = 'quality/osv-known.txt'
   if (changes.has(known)) {
-    const added = (changes.get(known)?.added ?? []).filter((l) => l.trim() && !l.startsWith('#'))
+    // Package + advisory, as osv-ratchet.mjs compares them: a version bump rewriting a line adds nothing.
+    const key = (/** @type {string} */ l) => l.trim().replace(/@[^@\s]+ /, ' ')
+    const entries = (/** @type {string[]} */ lines) => lines.filter((l) => l.trim() && !l.startsWith('#')).map(key)
+    const removed = new Set(entries(changes.get(known)?.removed ?? []))
+    const added = entries(changes.get(known)?.added ?? []).filter((k) => !removed.has(k))
     if (added.length) problems.push(`adds ${added.length} known vulnerabilities to ${known}: ${added.slice(0, 3).join(', ')}`)
   }
   const baseline = 'quality/baseline.json'

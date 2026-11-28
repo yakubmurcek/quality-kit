@@ -107,6 +107,14 @@ describe('guard', () => {
     assert.equal(findProblems({ status: [{ status: 'R100', file: 'test/a.test.ts', to: 'lib/a.ts' }], diff: '', before: () => undefined, after: () => undefined }).length, 1)
   })
 
+  it('flags a check config renamed away', () => {
+    assert.equal(findProblems({ status: [{ status: 'R100', file: 'biome.json', to: 'biome.json.off' }], diff: '', before: () => undefined, after: () => undefined }).length, 1)
+  })
+
+  it('takes an osv-known line rewritten to a new version for no new vulnerability', () => {
+    assert.deepEqual(problemsFor(diffOf('quality/osv-known.txt', ['a@2 GHSA-2'], ['a@1 GHSA-1', 'a@1 GHSA-2'])), [])
+  })
+
   it('lets the ratchet lists shrink and flags a new known vulnerability', () => {
     assert.deepEqual(problemsFor(diffOf('quality/osv-known.txt', [], ['next@15.1.0 GHSA-1'])), [])
     assert.equal(problemsFor(diffOf('quality/osv-known.txt', ['next@15.1.0 GHSA-2'])).length, 1)
