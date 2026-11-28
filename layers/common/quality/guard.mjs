@@ -18,8 +18,7 @@
  * Part of the quality kit; the kit's tests cover this file, so edit it there and re-run `qk init` to update.
  */
 import { execFileSync } from 'node:child_process'
-import { existsSync, readFileSync, writeFileSync } from 'node:fs'
-import { existsSync as _exists, realpathSync } from 'node:fs'
+import { existsSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
@@ -297,5 +296,5 @@ function main(argv) {
 }
 
 /** True when node runs this file itself (also through a symlink or a path with spaces), not when a test imports it. */
-const isMain = () => Boolean(process.argv[1] && _exists(process.argv[1]) && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href)
+const isMain = () => Boolean(process.argv[1] && existsSync(process.argv[1]) && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href)
 if (isMain()) process.exit(main(process.argv.slice(2)))

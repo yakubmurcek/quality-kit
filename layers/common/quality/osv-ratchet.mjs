@@ -10,9 +10,8 @@
  *
  * --write rewrites the list from today's findings (on install, or after fixes, to shrink it).
  */
-import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { realpathSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 
 const LIST = join(import.meta.dirname, 'osv-known.txt')
